@@ -2,6 +2,7 @@
 import {
   createTransaction,
   getTransactions,
+  updateTransaction,
   deleteTransaction,
   getDashboardSummary
 } from "../services/transactionService.js";
@@ -65,6 +66,13 @@ function validateTransaction(body) {
   return null;
 }
 
+function validTransactionKey(transactionKey) {
+  return (
+    typeof transactionKey === "string" &&
+    /^TXN#\d{4}-\d{2}-\d{2}T.+#.+$/.test(transactionKey)
+  );
+}
+
 export async function addTransaction(req, res) {
   const validationError = validateTransaction(req.body);
 
@@ -94,13 +102,52 @@ export async function listTransactions(req, res) {
   });
 }
 
+export async function editTransaction(req, res) {
+  const { transactionKey } = req.params;
+
+  if (!validTransactionKey(transactionKey)) {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid transaction key"
+    });
+  }
+
+  const validationError = validateTransaction(req.body);
+
+  if (validationError) {
+    return res.status(400).json({
+      success: false,
+      message: validationError
+    });
+  }
+
+  try {
+    const transaction = await updateTransaction(
+      transactionKey,
+      req.body
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Transaction updated successfully",
+      data: transaction
+    });
+  } catch (error) {
+    if (error.name === "ConditionalCheckFailedException") {
+      return res.status(404).json({
+        success: false,
+        message: "Transaction not found"
+      });
+    }
+
+    throw error;
+  }
+}
+
 export async function removeTransaction(req, res) {
   const { transactionKey } = req.params;
 
-  if (
-    typeof transactionKey !== "string" ||
-    !/^TXN#\d{4}-\d{2}-\d{2}T.+/.test(transactionKey)
-  ) {
+  if (!validTransactionKey(transactionKey)) {
     return res.status(400).json({
       success: false,
       message: "Invalid transaction key"

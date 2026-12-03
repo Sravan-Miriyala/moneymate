@@ -4,6 +4,7 @@ import { Router } from "express";
 import {
   addTransaction,
   listTransactions,
+  editTransaction,
   removeTransaction
 } from "../controllers/transactionController.js";
 
@@ -14,6 +15,9 @@ router.get("/", listTransactions);
 
 // POST /api/transactions
 router.post("/", addTransaction);
+
+// PATCH /api/transactions/:transactionKey
+router.patch("/:transactionKey", editTransaction);
 
 // DELETE /api/transactions/:transactionKey
 router.delete("/:transactionKey", removeTransaction);

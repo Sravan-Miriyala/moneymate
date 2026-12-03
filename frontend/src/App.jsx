@@ -41,6 +41,7 @@ const icons = {
     plus: <path d="M12 5v14M5 12h14"/>,
     search: <><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></>,
     trash: <><path d="M3 6h18M8 6V4h8v2M6 6l1 15h10l1-15M10 10v7M14 10v7"/></>,
+    edit: <><path d="M12 20h9"/><path d="M16 4a2.1 2.1 0 0 1 3 3L9 17l-4 1 1-4L16 4Z"/></>,
     download: <><path d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4"/></>,
     refresh: <><path d="M21 7v5h-5M3 17v-5h5"/><path d="M20 12a8 8 0 0 0-14-5L3 12m18 0-3 5a8 8 0 0 1-14 0"/></>,
     close: <path d="M5 5l14 14M19 5 5 19"/>,
@@ -52,8 +53,15 @@ const icons = {
     menu: <path d="M4 7h16M4 12h16M4 17h16"/>,
 };
 function Icon({ name, size = 19 }) { return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{icons[name] || icons.grid}</svg>; }
-function TransactionForm({ onClose, onSaved }) {
-    const [form, setForm] = useState({ description: "", amount: "", type: "expense", category: "Food", date: isoToday() });
+function TransactionForm({ onClose, onSaved, transaction = null }) {
+    const editing = transaction !== null;
+    const [form, setForm] = useState(() => transaction ? {
+        description: transaction.description,
+        amount: (transaction.amountPaise / 100).toFixed(2),
+        type: transaction.type,
+        category: transaction.category,
+        date: transaction.date
+    } : { description: "", amount: "", type: "expense", category: "Food", date: isoToday() });
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState("");
     const categories = form.type === "income" ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
@@ -70,8 +78,21 @@ function TransactionForm({ onClose, onSaved }) {
             return setError("Please enter a valid transaction date.");
         setSaving(true);
         try {
-            await apiRequest("/api/transactions", { method: "POST", body: JSON.stringify({ description: form.description.trim(), category: form.category, type: form.type, amountPaise, date: form.date }) });
-            onSaved();
+            const key = transaction?.transactionKey || transaction?.id;
+            await apiRequest(
+                editing ? `/api/transactions/${encodeURIComponent(key)}` : "/api/transactions",
+                {
+                    method: editing ? "PATCH" : "POST",
+                    body: JSON.stringify({
+                        description: form.description.trim(),
+                        category: form.category,
+                        type: form.type,
+                        amountPaise,
+                        date: form.date
+                    })
+                }
+            );
+            await onSaved();
         }
         catch (err) {
             setError(err.message);
@@ -82,13 +103,13 @@ function TransactionForm({ onClose, onSaved }) {
     }
     return <div className="modal-backdrop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget && !saving)
         onClose(); }}>
-    <section className="modal" role="dialog" aria-modal="true" aria-labelledby="add-heading">
-      <div className="modal-heading"><div><span className="eyebrow">NEW MONEY MOVEMENT</span><h2 id="add-heading">Add transaction</h2><p>Track income and expenses as they happen.</p></div><button className="icon-button" onClick={onClose} disabled={saving} aria-label="Close form"><Icon name="close"/></button></div>
+    <section className="modal" role="dialog" aria-modal="true" aria-labelledby="transaction-form-heading">
+      <div className="modal-heading"><div><span className="eyebrow">{editing ? "UPDATE MONEY MOVEMENT" : "NEW MONEY MOVEMENT"}</span><h2 id="transaction-form-heading">{editing ? "Edit transaction" : "Add transaction"}</h2><p>{editing ? "Update this transaction in DynamoDB." : "Track income and expenses as they happen."}</p></div><button className="icon-button" onClick={onClose} disabled={saving} aria-label="Close form"><Icon name="close"/></button></div>
       <form onSubmit={submit}>
         <div className="type-switch" role="group" aria-label="Transaction type"><button type="button" className={form.type === "expense" ? "selected" : ""} onClick={() => setForm((p) => ({ ...p, type: "expense", category: "Food" }))}>Expense</button><button type="button" className={form.type === "income" ? "selected" : ""} onClick={() => setForm((p) => ({ ...p, type: "income", category: "Salary" }))}>Income</button></div>
         <div className="form-grid"><label className="full">Description<input autoFocus required maxLength={200} placeholder="e.g. Groceries, Salary" value={form.description} onChange={(e) => change("description", e.target.value)}/></label><label>Amount (₹)<input required inputMode="decimal" placeholder="500.00" value={form.amount} onChange={(e) => change("amount", e.target.value)}/></label><label>Category<select value={form.category} onChange={(e) => change("category", e.target.value)}>{categories.map((c) => <option key={c}>{c}</option>)}</select></label><label className="full">Transaction date<input type="date" required value={form.date} onChange={(e) => change("date", e.target.value)}/></label></div>
         {error && <p className="form-error" role="alert">{error}</p>}
-        <div className="modal-actions"><button type="button" className="btn secondary" onClick={onClose} disabled={saving}>Cancel</button><button className="btn primary" type="submit" disabled={saving}><Icon name="check" size={16}/>{saving ? "Saving..." : "Save transaction"}</button></div>
+        <div className="modal-actions"><button type="button" className="btn secondary" onClick={onClose} disabled={saving}>Cancel</button><button className="btn primary" type="submit" disabled={saving}><Icon name="check" size={16}/>{saving ? "Saving..." : editing ? "Save changes" : "Save transaction"}</button></div>
       </form>
     </section>
   </div>;
@@ -115,10 +136,10 @@ function SpendingList({ transactions }) {
     return total ? <div className="spending-list">{categories.slice(0, 6).map(([category, amount], i) => <div className="spending-item" key={category}><div className="spending-head"><span><i className="dot" style={{ background: ["#177d65", "#5884cf", "#d29c54", "#aa87ce", "#e07878", "#57a3a5"][i] }}/>{category}</span><strong>{money(amount)}</strong></div><div className="progress-track"><div style={{ width: `${(amount / total) * 100}%`, background: ["#177d65", "#5884cf", "#d29c54", "#aa87ce", "#e07878", "#57a3a5"][i] }}/></div><small>{((amount / total) * 100).toFixed(1)}% of selected month's expenses</small></div>)}</div> : <Empty text="No expenses for this month yet."/>;
 }
 function Empty({ text }) { return <div className="empty"><Icon name="wallet" size={30}/><strong>Nothing to show yet</strong><p>{text}</p></div>; }
-function TransactionsTable({ transactions, onDelete, deleting }) {
+function TransactionsTable({ transactions, onDelete, onEdit, deleting }) {
     if (!transactions.length)
         return <Empty text="Try another filter, or add your first transaction."/>;
-    return <div className="table-scroll"><table><thead><tr><th>Transaction</th><th>Category</th><th>Date</th><th>Type</th><th className="align-right">Amount</th><th className="align-right">Action</th></tr></thead><tbody>{transactions.map((t) => <tr key={t.transactionKey || t.id}><td><div className="transaction-name"><span className={`transaction-glyph ${t.type}`}><Icon name={t.type === "income" ? "down" : "up"} size={16}/></span><strong>{t.description}</strong></div></td><td>{t.category}</td><td>{prettyDate(t.date)}</td><td><span className={`pill ${t.type}`}>{t.type}</span></td><td className={`align-right amount ${t.type}`}>{t.type === "income" ? "+" : "−"}{money(t.amountPaise)}</td><td className="align-right"><button className="delete-button" type="button" title="Delete transaction" aria-label={`Delete ${t.description}`} disabled={deleting === (t.transactionKey || t.id)} onClick={() => onDelete(t)}><Icon name="trash" size={16}/></button></td></tr>)}</tbody></table></div>;
+    return <div className="table-scroll"><table><thead><tr><th>Transaction</th><th>Category</th><th>Date</th><th>Type</th><th className="align-right">Amount</th><th className="align-right">Action</th></tr></thead><tbody>{transactions.map((t) => <tr key={t.transactionKey || t.id}><td><div className="transaction-name"><span className={`transaction-glyph ${t.type}`}><Icon name={t.type === "income" ? "down" : "up"} size={16}/></span><strong>{t.description}</strong></div></td><td>{t.category}</td><td>{prettyDate(t.date)}</td><td><span className={`pill ${t.type}`}>{t.type}</span></td><td className={`align-right amount ${t.type}`}>{t.type === "income" ? "+" : "−"}{money(t.amountPaise)}</td><td className="align-right"><button className="edit-button" type="button" title="Edit transaction" aria-label={`Edit ${t.description}`} disabled={Boolean(deleting)} onClick={() => onEdit(t)}><Icon name="edit" size={16}/></button><button className="delete-button" type="button" title="Delete transaction" aria-label={`Delete ${t.description}`} disabled={deleting === (t.transactionKey || t.id)} onClick={() => onDelete(t)}><Icon name="trash" size={16}/></button></td></tr>)}</tbody></table></div>;
 }
 function downloadCSV(items) {
     const rows = [["Date", "Description", "Category", "Type", "Amount INR"], ...items.map((t) => [t.date, t.description, t.category, t.type, `${Math.trunc(t.amountPaise / 100)}.${String(t.amountPaise % 100).padStart(2, "0")}`])];
@@ -150,6 +171,7 @@ export default function App() {
     const [error, setError] = useState("");
     const [toast, setToast] = useState("");
     const [showForm, setShowForm] = useState(false);
+    const [editingTransaction, setEditingTransaction] = useState(null);
     const [deleting, setDeleting] = useState("");
     const [search, setSearch] = useState("");
     const [type, setType] = useState("all");
@@ -256,14 +278,15 @@ export default function App() {
         {page === "dashboard" && <>
           <section className="metric-grid" aria-label="Financial summary"><Metric tone="featured" label="Available balance" value={dashboard?.balancePaise || 0} icon="wallet" detail="All recorded income minus expenses"/><Metric label="Total income" value={dashboard?.totalIncomePaise || 0} icon="down" detail="All-time recorded income"/><Metric label="Total expenses" value={dashboard?.totalExpensesPaise || 0} icon="up" detail="All-time recorded expenses"/><Metric label="Monthly savings" value={dashboard?.monthlySavingsPaise || 0} icon="chart" detail="Current-month net cash flow"/></section>
           <div className="dashboard-grid"><section className="panel"><div className="panel-heading"><div><span className="eyebrow">OVERVIEW</span><h2>Cash flow trend</h2></div><span className="subtle">Last six months through {selectedMonth}</span></div><BarChart transactions={transactions} selectedMonth={selectedMonth}/></section><section className="panel month-card"><div className="panel-heading"><div><span className="eyebrow">MONTHLY SNAPSHOT</span><h2>Selected month</h2></div><Icon name="calendar"/></div><label className="inline-label">Choose month<input type="month" value={selectedMonth} onChange={(e) => setSelectedMonth(e.target.value)}/></label><div className="month-totals"><div><span>Income</span><strong className="positive">{money(monthIncome)}</strong></div><div><span>Expenses</span><strong>{money(monthExpense)}</strong></div><div><span>Net savings</span><strong className={monthIncome - monthExpense < 0 ? "negative" : "positive"}>{money(monthIncome - monthExpense)}</strong></div></div></section></div>
-          <section className="panel"><div className="panel-heading"><div><span className="eyebrow">ACTIVITY</span><h2>Latest transactions</h2></div><button className="text-action" onClick={() => navigate("transactions")}>View all →</button></div><TransactionsTable transactions={transactions.slice(0, 5)} onDelete={deleteTransaction} deleting={deleting}/></section>
+          <section className="panel"><div className="panel-heading"><div><span className="eyebrow">ACTIVITY</span><h2>Latest transactions</h2></div><button className="text-action" onClick={() => navigate("transactions")}>View all →</button></div><TransactionsTable transactions={transactions.slice(0, 5)} onDelete={deleteTransaction} onEdit={setEditingTransaction} deleting={deleting}/></section>
         </>}
-        {page === "transactions" && <section className="panel"><div className="panel-heading"><div><span className="eyebrow">TRANSACTION HISTORY</span><h2>{filtered.length} transactions</h2></div><button className="btn secondary" disabled={!filtered.length} onClick={() => downloadCSV(filtered)}><Icon name="download" size={17}/>Export CSV</button></div><div className="filters"><label className="search"><Icon name="search" size={18}/><input aria-label="Search transactions" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search description, category or date..."/></label><select aria-label="Filter transaction type" value={type} onChange={(e) => setType(e.target.value)}>{TYPES.map((t) => <option key={t} value={t}>{t === "all" ? "All types" : t === "income" ? "Income" : "Expenses"}</option>)}</select><select aria-label="Sort transactions" value={sort} onChange={(e) => setSort(e.target.value)}><option value="newest">Newest date</option><option value="oldest">Oldest date</option><option value="amount">Highest amount</option></select></div><TransactionsTable transactions={filtered} onDelete={deleteTransaction} deleting={deleting}/><div className="table-footer">Showing {filtered.length} of {transactions.length} transactions · Filters apply to CSV export</div></section>}
+        {page === "transactions" && <section className="panel"><div className="panel-heading"><div><span className="eyebrow">TRANSACTION HISTORY</span><h2>{filtered.length} transactions</h2></div><button className="btn secondary" disabled={!filtered.length} onClick={() => downloadCSV(filtered)}><Icon name="download" size={17}/>Export CSV</button></div><div className="filters"><label className="search"><Icon name="search" size={18}/><input aria-label="Search transactions" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search description, category or date..."/></label><select aria-label="Filter transaction type" value={type} onChange={(e) => setType(e.target.value)}>{TYPES.map((t) => <option key={t} value={t}>{t === "all" ? "All types" : t === "income" ? "Income" : "Expenses"}</option>)}</select><select aria-label="Sort transactions" value={sort} onChange={(e) => setSort(e.target.value)}><option value="newest">Newest date</option><option value="oldest">Oldest date</option><option value="amount">Highest amount</option></select></div><TransactionsTable transactions={filtered} onDelete={deleteTransaction} onEdit={setEditingTransaction} deleting={deleting}/><div className="table-footer">Showing {filtered.length} of {transactions.length} transactions · Filters apply to CSV export</div></section>}
         {page === "budgets" && <><div className="info-banner"><Icon name="info"/><span>Budgets are stored in <strong>this browser only</strong> for now. Transactions are stored in DynamoDB; budgets are not yet backed up or synced across devices.</span></div><section className="panel"><div className="panel-heading"><div><span className="eyebrow">PLAN YOUR SPENDING</span><h2>Category budgets</h2></div><label className="inline-label">Month<input type="month" value={selectedMonth} onChange={(e) => setSelectedMonth(e.target.value)}/></label></div><form className="budget-form" onSubmit={setBudget}><label>Category<select value={budgetCategory} onChange={(e) => setBudgetCategory(e.target.value)}>{EXPENSE_CATEGORIES.map((c) => <option key={c}>{c}</option>)}</select></label><label>Budget limit (₹)<input value={budgetAmount} onChange={(e) => setBudgetAmount(e.target.value)} inputMode="decimal" placeholder="e.g. 5000" required/></label><button className="btn primary" type="submit"><Icon name="plus" size={17}/>Save budget</button></form>{budgetError && <p className="form-error" role="alert">{budgetError}</p>}<div className="budgets-grid">{Object.entries(thisMonthBudget).length ? Object.entries(thisMonthBudget).map(([cat, limit]) => { const spent = currentExpenseByCategory[cat] || 0; const pct = Math.min(100, (spent / limit) * 100); return <div className="budget-card" key={cat}><div className="budget-top"><strong>{cat}</strong><button className="delete-button" aria-label={`Remove ${cat} budget`} onClick={() => removeBudget(cat)}><Icon name="trash" size={17}/></button></div><div className="budget-values"><strong>{money(spent)}</strong><span>of {money(limit)}</span></div><div className="progress-track"><div className={spent > limit ? "over-budget" : ""} style={{ width: `${pct}%` }}/></div><small className={spent > limit ? "negative" : ""}>{spent > limit ? `${money(spent - limit)} over budget` : `${money(limit - spent)} remaining`}</small></div>; }) : <Empty text="Add a category budget above to start tracking spending limits."/>}</div></section></>}
         {page === "reports" && <><div className="report-toolbar"><label className="inline-label">Report month<input type="month" value={selectedMonth} onChange={(e) => setSelectedMonth(e.target.value)}/></label><span>Reports use all transactions returned by your local API.</span></div><section className="metric-grid report-metrics"><Metric label="Monthly income" value={monthIncome} icon="down" detail={selectedMonth}/><Metric label="Monthly expenses" value={monthExpense} icon="up" detail={selectedMonth}/><Metric label="Monthly net" value={monthIncome - monthExpense} icon="wallet" detail="Income minus expenses"/><article className="metric"><div className="metric-top"><span>Transactions</span><span className="metric-icon"><Icon name="arrows"/></span></div><strong>{monthTransactions.length}</strong><small>In selected month</small></article></section><div className="report-count">Transactions in selected month: <strong>{monthTransactions.length}</strong></div><div className="dashboard-grid"><section className="panel"><div className="panel-heading"><div><span className="eyebrow">TREND</span><h2>Income vs expenses</h2></div></div><BarChart transactions={transactions} selectedMonth={selectedMonth}/></section><section className="panel"><div className="panel-heading"><div><span className="eyebrow">CATEGORY ANALYSIS</span><h2>Expense breakdown</h2></div></div><SpendingList transactions={monthTransactions}/></section></div></>}
       </>}
       <footer className="footer">MoneyMate · Local development · Display values in INR · Backend user: {USER_ID}</footer></main></div>
-    {showForm && <TransactionForm onClose={() => setShowForm(false)} onSaved={async () => { setShowForm(false); await load(); notify("Transaction saved to DynamoDB."); }}/>} 
+    {showForm && <TransactionForm onClose={() => setShowForm(false)} onSaved={async () => { setShowForm(false); await load(); notify("Transaction saved to DynamoDB."); }}/>}
+    {editingTransaction && <TransactionForm key={editingTransaction.transactionKey || editingTransaction.id} transaction={editingTransaction} onClose={() => setEditingTransaction(null)} onSaved={async () => { setEditingTransaction(null); await load(); notify("Transaction updated in DynamoDB."); }}/>}
     {toast && <div className="toast" role="status">{toast}<button aria-label="Dismiss notification" onClick={() => setToast("")}><Icon name="close" size={15}/></button></div>}
   </div>;
 }

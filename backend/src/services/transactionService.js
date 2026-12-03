@@ -4,6 +4,7 @@ import {
   DynamoDBDocumentClient,
   PutCommand,
   QueryCommand,
+  UpdateCommand,
   DeleteCommand
 } from "@aws-sdk/lib-dynamodb";
 
@@ -14,8 +15,7 @@ const db = DynamoDBDocumentClient.from(dynamoDB);
 const TABLE_NAME =
   process.env.TRANSACTIONS_TABLE || "MoneyMateTransactions";
 
-// Temporary local-development identity.
-// Replace with authenticated user identity later.
+// Temporary identity until Cognito authentication is added.
 const DEMO_USER_ID = "demo-user-001";
 
 function toTransaction(item) {
@@ -28,7 +28,8 @@ function toTransaction(item) {
     type: item.type,
     amountPaise: item.amountPaise,
     date: item.date,
-    createdAt: item.createdAt
+    createdAt: item.createdAt,
+    ...(item.updatedAt ? { updatedAt: item.updatedAt } : {})
   };
 }
 
@@ -37,9 +38,7 @@ export async function createTransaction(input) {
 
   const item = {
     userId: DEMO_USER_ID,
-
     transactionKey: `TXN#${createdAt}#${randomUUID()}`,
-
     description: input.description.trim(),
     category: input.category.trim(),
     type: input.type,
@@ -68,13 +67,10 @@ export async function getTransactions() {
     const result = await db.send(
       new QueryCommand({
         TableName: TABLE_NAME,
-
         KeyConditionExpression: "userId = :userId",
-
         ExpressionAttributeValues: {
           ":userId": DEMO_USER_ID
         },
-
         ScanIndexForward: false,
         ExclusiveStartKey: lastKey
       })
@@ -85,6 +81,54 @@ export async function getTransactions() {
   } while (lastKey);
 
   return transactions.map(toTransaction);
+}
+
+export async function updateTransaction(transactionKey, input) {
+  const updatedAt = new Date().toISOString();
+
+  const result = await db.send(
+    new UpdateCommand({
+      TableName: TABLE_NAME,
+
+      Key: {
+        userId: DEMO_USER_ID,
+        transactionKey
+      },
+
+      UpdateExpression:
+        "SET #description = :description, " +
+        "#category = :category, " +
+        "#type = :type, " +
+        "#amountPaise = :amountPaise, " +
+        "#date = :date, " +
+        "#updatedAt = :updatedAt",
+
+      ExpressionAttributeNames: {
+        "#description": "description",
+        "#category": "category",
+        "#type": "type",
+        "#amountPaise": "amountPaise",
+        "#date": "date",
+        "#updatedAt": "updatedAt"
+      },
+
+      ExpressionAttributeValues: {
+        ":description": input.description.trim(),
+        ":category": input.category.trim(),
+        ":type": input.type,
+        ":amountPaise": input.amountPaise,
+        ":date": input.date,
+        ":updatedAt": updatedAt
+      },
+
+      ConditionExpression:
+        "attribute_exists(userId) AND attribute_exists(transactionKey)",
+
+      ReturnValues: "ALL_NEW"
+    })
+  );
+
+  return toTransaction(result.Attributes);
 }
 
 export async function deleteTransaction(transactionKey) {
