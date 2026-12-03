@@ -1,0 +1,2 @@
+/* Global styles are consolidated in App.css. Keep main.jsx importing this file. */
+html,body,#root{min-width:320px;min-height:100%;margin:0}
