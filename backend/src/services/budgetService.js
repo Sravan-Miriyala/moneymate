@@ -13,10 +13,6 @@ const db = DynamoDBDocumentClient.from(dynamoDB);
 const TABLE_NAME =
   process.env.BUDGETS_TABLE || "MoneyMateBudgets";
 
-// Temporary user until Amazon Cognito authentication
-// is implemented.
-const DEMO_USER_ID = "demo-user-001";
-
 function makeBudgetKey(month, category) {
   return `BUDGET#${month}#${category}`;
 }
@@ -33,12 +29,7 @@ function toBudget(item) {
   };
 }
 
-// ============================================
-// GET BUDGETS
-// Retrieve budgets for a selected month
-// ============================================
-
-export async function getBudgets(month) {
+export async function getBudgets(userId, month) {
   const budgets = [];
   let lastKey;
 
@@ -56,7 +47,7 @@ export async function getBudgets(month) {
         },
 
         ExpressionAttributeValues: {
-          ":userId": DEMO_USER_ID,
+          ":userId": userId,
           ":prefix": `BUDGET#${month}#`
         },
 
@@ -71,18 +62,13 @@ export async function getBudgets(month) {
   return budgets.map(toBudget);
 }
 
-// ============================================
-// CREATE OR UPDATE BUDGET
-// Save one category budget for a month
-// ============================================
-
 export async function upsertBudget(
+  userId,
   month,
   category,
   limitPaise
 ) {
   const now = new Date().toISOString();
-
   const budgetKey = makeBudgetKey(month, category);
 
   const result = await db.send(
@@ -90,7 +76,7 @@ export async function upsertBudget(
       TableName: TABLE_NAME,
 
       Key: {
-        userId: DEMO_USER_ID,
+        userId,
         budgetKey
       },
 
@@ -124,12 +110,11 @@ export async function upsertBudget(
   return toBudget(result.Attributes);
 }
 
-// ============================================
-// DELETE BUDGET
-// Delete a selected category budget
-// ============================================
-
-export async function deleteBudget(month, category) {
+export async function deleteBudget(
+  userId,
+  month,
+  category
+) {
   const budgetKey = makeBudgetKey(month, category);
 
   await db.send(
@@ -137,7 +122,7 @@ export async function deleteBudget(month, category) {
       TableName: TABLE_NAME,
 
       Key: {
-        userId: DEMO_USER_ID,
+        userId,
         budgetKey
       },
 

@@ -5,7 +5,6 @@ import {
   deleteBudget
 } from "../services/budgetService.js";
 
-// These categories match the MoneyMate frontend.
 const ALLOWED_CATEGORIES = [
   "Food",
   "Bills",
@@ -17,10 +16,6 @@ const ALLOWED_CATEGORIES = [
   "Travel",
   "Other"
 ];
-
-// ============================================
-// Validation Helpers
-// ============================================
 
 function validMonth(month) {
   if (
@@ -52,10 +47,6 @@ function validBudgetAmount(body) {
   );
 }
 
-// ============================================
-// GET /api/budgets?month=2026-12
-// ============================================
-
 export async function listBudgets(req, res, next) {
   try {
     const { month } = req.query;
@@ -67,7 +58,10 @@ export async function listBudgets(req, res, next) {
       });
     }
 
-    const budgets = await getBudgets(month);
+    const budgets = await getBudgets(
+      req.auth.sub,
+      month
+    );
 
     return res.status(200).json({
       success: true,
@@ -78,10 +72,6 @@ export async function listBudgets(req, res, next) {
     next(error);
   }
 }
-
-// ============================================
-// PUT /api/budgets/:month/:category
-// ============================================
 
 export async function saveBudget(req, res, next) {
   try {
@@ -104,12 +94,12 @@ export async function saveBudget(req, res, next) {
     if (!validBudgetAmount(req.body)) {
       return res.status(400).json({
         success: false,
-        message:
-          "limitPaise must be a positive integer in paise"
+        message: "limitPaise must be a positive integer"
       });
     }
 
     const budget = await upsertBudget(
+      req.auth.sub,
       month,
       category,
       req.body.limitPaise
@@ -124,10 +114,6 @@ export async function saveBudget(req, res, next) {
     next(error);
   }
 }
-
-// ============================================
-// DELETE /api/budgets/:month/:category
-// ============================================
 
 export async function removeBudget(req, res, next) {
   try {
@@ -148,7 +134,11 @@ export async function removeBudget(req, res, next) {
     }
 
     try {
-      await deleteBudget(month, category);
+      await deleteBudget(
+        req.auth.sub,
+        month,
+        category
+      );
     } catch (error) {
       if (error.name === "ConditionalCheckFailedException") {
         return res.status(404).json({
