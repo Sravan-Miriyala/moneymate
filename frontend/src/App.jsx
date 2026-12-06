@@ -153,15 +153,6 @@ function downloadCSV(items) {
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-function readBudgets() {
-    try {
-        const value = JSON.parse(localStorage.getItem("moneymate-budgets-v1") || "{}");
-        return value && typeof value === "object" && !Array.isArray(value) ? value : {};
-    }
-    catch {
-        return {};
-    }
-}
 export default function App() {
     const [page, setPage] = useState("dashboard");
     const [dashboard, setDashboard] = useState(null);
@@ -177,9 +168,14 @@ export default function App() {
     const [type, setType] = useState("all");
     const [sort, setSort] = useState("newest");
     const [selectedMonth, setSelectedMonth] = useState(isoToday().slice(0, 7));
-    const [budgets, setBudgets] = useState(readBudgets);
+    const [budgets, setBudgets] = useState({});
+    const [budgetLoading, setBudgetLoading] = useState(false);
+    const [budgetSaving, setBudgetSaving] = useState(false);
+    const [budgetDeleting, setBudgetDeleting] = useState("");
+    const [budgetFetchError, setBudgetFetchError] = useState("");
     const [budgetCategory, setBudgetCategory] = useState("Food");
     const [budgetAmount, setBudgetAmount] = useState("");
+    const [editingBudget, setEditingBudget] = useState(null);
     const [budgetError, setBudgetError] = useState("");
     const [mobileMenu, setMobileMenu] = useState(false);
     const load = useCallback(async (initial = false) => {
@@ -211,6 +207,21 @@ export default function App() {
     const monthIncome = monthTransactions.filter((t) => t.type === "income").reduce((n, t) => n + t.amountPaise, 0);
     const monthExpense = monthTransactions.filter((t) => t.type === "expense").reduce((n, t) => n + t.amountPaise, 0);
     const filtered = useMemo(() => transactions.filter((t) => (type === "all" || t.type === type) && `${t.description} ${t.category} ${t.date}`.toLocaleLowerCase().includes(search.toLocaleLowerCase().trim())).sort((a, b) => sort === "amount" ? b.amountPaise - a.amountPaise : sort === "oldest" ? a.date.localeCompare(b.date) : b.date.localeCompare(a.date)), [transactions, type, search, sort]);
+    const refreshBudgets = useCallback(async (month) => {
+        setBudgetLoading(true);
+        setBudgetFetchError("");
+        try {
+            const result = await apiRequest(`/api/budgets?month=${encodeURIComponent(month)}`);
+            if (!Array.isArray(result.data)) throw new Error("Unexpected budget API response");
+            const amounts = Object.fromEntries(result.data.map((b) => [b.category, b.limitPaise]));
+            setBudgets((previous) => ({ ...previous, [month]: amounts }));
+        } catch (err) {
+            setBudgetFetchError(err.message || "Could not load budgets");
+        } finally {
+            setBudgetLoading(false);
+        }
+    }, []);
+    useEffect(() => { refreshBudgets(selectedMonth); }, [selectedMonth, refreshBudgets]);
     const thisMonthBudget = budgets[selectedMonth] || {};
     const currentExpenseByCategory = useMemo(() => monthTransactions.filter((t) => t.type === "expense").reduce((obj, t) => ({ ...obj, [t.category]: (obj[t.category] || 0) + t.amountPaise }), {}), [monthTransactions]);
     async function deleteTransaction(transaction) {
@@ -230,7 +241,7 @@ export default function App() {
             setDeleting("");
         }
     }
-    function setBudget(event) {
+    async function setBudget(event) {
         event.preventDefault();
         setBudgetError("");
         const amount = amountToPaise(budgetAmount);
@@ -238,28 +249,49 @@ export default function App() {
             setBudgetError("Enter a positive budget amount, e.g. 5000 or 5000.00.");
             return;
         }
-        const next = { ...budgets, [selectedMonth]: { ...thisMonthBudget, [budgetCategory]: amount } };
+        setBudgetSaving(true);
         try {
-            localStorage.setItem("moneymate-budgets-v1", JSON.stringify(next));
-            setBudgets(next);
+            await apiRequest(`/api/budgets/${encodeURIComponent(selectedMonth)}/${encodeURIComponent(budgetCategory)}`, {
+                method: "PUT",
+                body: JSON.stringify({ limitPaise: amount })
+            });
+            await refreshBudgets(selectedMonth);
             setBudgetAmount("");
-            notify("Budget saved in this browser.");
-        }
-        catch {
-            setBudgetError("Could not save in browser storage.");
+            setEditingBudget(null);
+            notify(editingBudget ? "Budget updated in DynamoDB." : "Budget saved in DynamoDB.");
+        } catch (err) {
+            setBudgetError(err.message || "Could not save budget");
+        } finally {
+            setBudgetSaving(false);
         }
     }
-    function removeBudget(category) {
-        const nextMonth = { ...thisMonthBudget };
-        delete nextMonth[category];
-        const next = { ...budgets, [selectedMonth]: nextMonth };
+    function beginEditBudget(category, amountPaise) {
+        setBudgetCategory(category);
+        setBudgetAmount((amountPaise / 100).toFixed(2));
+        setEditingBudget(category);
+        setBudgetError("");
+        document.getElementById("budget-entry-form")?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+    function cancelEditBudget() {
+        setEditingBudget(null);
+        setBudgetAmount("");
+        setBudgetError("");
+    }
+    async function removeBudget(category) {
+        if (!window.confirm(`Delete ${category} budget for ${selectedMonth}?`)) return;
+        setBudgetDeleting(category);
+        setBudgetError("");
         try {
-            localStorage.setItem("moneymate-budgets-v1", JSON.stringify(next));
-            setBudgets(next);
-            notify("Budget removed.");
-        }
-        catch {
-            setBudgetError("Could not update browser storage.");
+            await apiRequest(`/api/budgets/${encodeURIComponent(selectedMonth)}/${encodeURIComponent(category)}`, {
+                method: "DELETE"
+            });
+            await refreshBudgets(selectedMonth);
+            if (editingBudget === category) cancelEditBudget();
+            notify("Budget removed from DynamoDB.");
+        } catch (err) {
+            setBudgetError(err.message || "Could not remove budget");
+        } finally {
+            setBudgetDeleting("");
         }
     }
     const navigation = [["dashboard", "Dashboard", "grid"], ["transactions", "Transactions", "arrows"], ["budgets", "Budgets", "wallet"], ["reports", "Reports", "chart"]];
@@ -272,7 +304,7 @@ export default function App() {
       <div className="sidebar-bottom"><div className="sidebar-message"><Icon name="wallet" size={26}/><strong>Small steps.<br />Big money clarity.</strong><p>Track, plan and understand your money in one place.</p></div><div className="profile"><span className="avatar">M</span><div><strong>Personal workspace</strong><small>INR · Local development</small></div></div></div>
     </aside>
     <div className="main-area"><header className="top-header"><button className="icon-button mobile-toggle" aria-label="Toggle navigation" onClick={() => setMobileMenu((v) => !v)}><Icon name="menu"/></button><span>My workspace <span className="slash">/</span> <strong>{navigation.find(([id]) => id === page)?.[1]}</strong></span><span className="environment-tag">LOCAL DEVELOPMENT</span></header>
-      <main className="content"><div className="page-header"><div><div className="eyebrow">SMART MONEY MANAGEMENT</div><h1>{page === "dashboard" ? "Your money, at a glance." : page === "transactions" ? "All transactions" : page === "budgets" ? "Monthly budgets" : "Insights & reports"}</h1><p>{page === "dashboard" ? "Your financial picture, beautifully simplified." : page === "transactions" ? "Review, search, export and manage your money movements." : page === "budgets" ? "Set spending limits and see how you're doing." : "Understand your money across months and categories."}</p></div><div className="header-buttons"><button className="btn secondary" onClick={() => load()} disabled={refreshing || loading}><Icon name="refresh" size={17}/>{refreshing ? "Refreshing" : "Refresh"}</button><button className="btn primary" onClick={() => setShowForm(true)}><Icon name="plus" size={17}/>Add transaction</button></div></div>
+      <main className="content"><div className="page-header"><div><div className="eyebrow">{page === "budgets" ? "PLAN YOUR SPENDING" : "SMART MONEY MANAGEMENT"}</div><h1>{page === "dashboard" ? "Your money, at a glance." : page === "transactions" ? "All transactions" : page === "budgets" ? "Category budgets" : "Insights & reports"}</h1><p>{page === "dashboard" ? "Your financial picture, beautifully simplified." : page === "transactions" ? "Review, search, export and manage your money movements." : page === "budgets" ? "Set spending limits and see how you're doing." : "Understand your money across months and categories."}</p></div><div className="header-buttons"><button className="btn secondary" onClick={() => { load(); refreshBudgets(selectedMonth); }} disabled={refreshing || loading || budgetLoading}><Icon name="refresh" size={17}/>{refreshing ? "Refreshing" : "Refresh"}</button><button className="btn primary" onClick={() => setShowForm(true)}><Icon name="plus" size={17}/>Add transaction</button></div></div>
       {error && <div className="alert" role="alert"><Icon name="info"/><div><strong>Could not refresh MoneyMate data.</strong><p>{error}. Check your backend terminal and DynamoDB connection.</p></div><button className="btn secondary" onClick={() => load()}>Retry</button></div>}
       {loading && !dashboard ? <div className="loading">Loading your MoneyMate workspace...</div> : <>
         {page === "dashboard" && <>
@@ -281,7 +313,70 @@ export default function App() {
           <section className="panel"><div className="panel-heading"><div><span className="eyebrow">ACTIVITY</span><h2>Latest transactions</h2></div><button className="text-action" onClick={() => navigate("transactions")}>View all →</button></div><TransactionsTable transactions={transactions.slice(0, 5)} onDelete={deleteTransaction} onEdit={setEditingTransaction} deleting={deleting}/></section>
         </>}
         {page === "transactions" && <section className="panel"><div className="panel-heading"><div><span className="eyebrow">TRANSACTION HISTORY</span><h2>{filtered.length} transactions</h2></div><button className="btn secondary" disabled={!filtered.length} onClick={() => downloadCSV(filtered)}><Icon name="download" size={17}/>Export CSV</button></div><div className="filters"><label className="search"><Icon name="search" size={18}/><input aria-label="Search transactions" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search description, category or date..."/></label><select aria-label="Filter transaction type" value={type} onChange={(e) => setType(e.target.value)}>{TYPES.map((t) => <option key={t} value={t}>{t === "all" ? "All types" : t === "income" ? "Income" : "Expenses"}</option>)}</select><select aria-label="Sort transactions" value={sort} onChange={(e) => setSort(e.target.value)}><option value="newest">Newest date</option><option value="oldest">Oldest date</option><option value="amount">Highest amount</option></select></div><TransactionsTable transactions={filtered} onDelete={deleteTransaction} onEdit={setEditingTransaction} deleting={deleting}/><div className="table-footer">Showing {filtered.length} of {transactions.length} transactions · Filters apply to CSV export</div></section>}
-        {page === "budgets" && <><div className="info-banner"><Icon name="info"/><span>Budgets are stored in <strong>this browser only</strong> for now. Transactions are stored in DynamoDB; budgets are not yet backed up or synced across devices.</span></div><section className="panel"><div className="panel-heading"><div><span className="eyebrow">PLAN YOUR SPENDING</span><h2>Category budgets</h2></div><label className="inline-label">Month<input type="month" value={selectedMonth} onChange={(e) => setSelectedMonth(e.target.value)}/></label></div><form className="budget-form" onSubmit={setBudget}><label>Category<select value={budgetCategory} onChange={(e) => setBudgetCategory(e.target.value)}>{EXPENSE_CATEGORIES.map((c) => <option key={c}>{c}</option>)}</select></label><label>Budget limit (₹)<input value={budgetAmount} onChange={(e) => setBudgetAmount(e.target.value)} inputMode="decimal" placeholder="e.g. 5000" required/></label><button className="btn primary" type="submit"><Icon name="plus" size={17}/>Save budget</button></form>{budgetError && <p className="form-error" role="alert">{budgetError}</p>}<div className="budgets-grid">{Object.entries(thisMonthBudget).length ? Object.entries(thisMonthBudget).map(([cat, limit]) => { const spent = currentExpenseByCategory[cat] || 0; const pct = Math.min(100, (spent / limit) * 100); return <div className="budget-card" key={cat}><div className="budget-top"><strong>{cat}</strong><button className="delete-button" aria-label={`Remove ${cat} budget`} onClick={() => removeBudget(cat)}><Icon name="trash" size={17}/></button></div><div className="budget-values"><strong>{money(spent)}</strong><span>of {money(limit)}</span></div><div className="progress-track"><div className={spent > limit ? "over-budget" : ""} style={{ width: `${pct}%` }}/></div><small className={spent > limit ? "negative" : ""}>{spent > limit ? `${money(spent - limit)} over budget` : `${money(limit - spent)} remaining`}</small></div>; }) : <Empty text="Add a category budget above to start tracking spending limits."/>}</div></section></>}
+        {page === "budgets" && <>
+          <div className="info-banner">
+            <Icon name="info" />
+            <span>Budgets are stored in <strong>AWS DynamoDB</strong>. Previous browser-only budgets are not automatically imported.</span>
+          </div>
+          <section className="panel" aria-label="Budget management">
+            <div className="panel-heading budget-panel-heading">
+              <div><span className="eyebrow">MONTHLY PLANNING</span><h2>Manage your budgets</h2></div>
+              <label className="inline-label">Month
+                <input type="month" value={selectedMonth} onChange={(e) => { setSelectedMonth(e.target.value); cancelEditBudget(); }} />
+              </label>
+            </div>
+            <form id="budget-entry-form" className="budget-form" onSubmit={setBudget}>
+              <label>Category
+                <select value={budgetCategory} disabled={budgetSaving || editingBudget !== null} onChange={(e) => setBudgetCategory(e.target.value)}>
+                  {EXPENSE_CATEGORIES.map((c) => <option key={c}>{c}</option>)}
+                </select>
+              </label>
+              <label>Budget limit (₹)
+                <input value={budgetAmount} onChange={(e) => setBudgetAmount(e.target.value)} inputMode="decimal" placeholder="e.g. 5000" required disabled={budgetSaving} />
+              </label>
+              <div className="budget-form-actions">
+                <button className="btn primary" type="submit" disabled={budgetSaving || budgetLoading}>
+                  <Icon name={editingBudget ? "check" : "plus"} size={17}/>
+                  {budgetSaving ? "Saving..." : editingBudget ? "Update budget" : "Save budget"}
+                </button>
+                {editingBudget && <button className="btn secondary" type="button" onClick={cancelEditBudget} disabled={budgetSaving}>Cancel edit</button>}
+              </div>
+            </form>
+            {editingBudget && <p className="budget-edit-notice" role="status">Editing <strong>{editingBudget}</strong> budget for {selectedMonth}. Update the limit and save, or cancel.</p>}
+            {budgetError && <p className="form-error" role="alert">{budgetError}</p>}
+            {budgetFetchError && <p className="form-error" role="alert">Budget load failed: {budgetFetchError}. <button type="button" onClick={() => refreshBudgets(selectedMonth)}>Retry</button></p>}
+            {budgetLoading && <p className="budget-loading" role="status">Loading budgets from DynamoDB...</p>}
+            <div className="budgets-grid">
+              {!budgetLoading && !budgetFetchError && Object.entries(thisMonthBudget).length ?
+                Object.entries(thisMonthBudget).map(([cat, limit]) => {
+                  const spent = currentExpenseByCategory[cat] || 0;
+                  const pct = Math.min(100, (spent / limit) * 100);
+                  return <div className="budget-card" key={cat}>
+                    <div className="budget-top">
+                      <strong>{cat}</strong>
+                      <div className="budget-card-actions">
+                        <button className="edit-button" type="button" title={`Edit ${cat} budget`} aria-label={`Edit ${cat} budget`} disabled={budgetDeleting === cat || budgetSaving || budgetLoading} onClick={() => beginEditBudget(cat, limit)}>
+                          <Icon name="edit" size={17}/>
+                        </button>
+                        <button className="delete-button" type="button" title={`Delete ${cat} budget`} aria-label={`Remove ${cat} budget`} disabled={budgetDeleting === cat || budgetSaving || budgetLoading} onClick={() => removeBudget(cat)}>
+                          <Icon name="trash" size={17}/>
+                        </button>
+                      </div>
+                    </div>
+                    <div className="budget-values"><strong>{money(spent)}</strong><span>of {money(limit)}</span></div>
+                    <div className="progress-track"><div className={spent > limit ? "over-budget" : ""} style={{ width: `${pct}%` }}/></div>
+                    <small className={spent > limit ? "negative" : ""}>{spent > limit ? `${money(spent - limit)} over budget` : `${money(limit - spent)} remaining`}</small>
+                  </div>;
+                }) : budgetLoading || budgetFetchError ? null :
+                <Empty text="Add a category budget above to start tracking spending limits." />}
+            </div>
+          </section>
+          <section className="budgets-bottom-heading" aria-label="Budgets page summary">
+            <div className="eyebrow">SMART MONEY MANAGEMENT</div>
+            <h2>Monthly budgets</h2>
+            <p>Set spending limits and see how you're doing.</p>
+          </section>
+        </>}
         {page === "reports" && <><div className="report-toolbar"><label className="inline-label">Report month<input type="month" value={selectedMonth} onChange={(e) => setSelectedMonth(e.target.value)}/></label><span>Reports use all transactions returned by your local API.</span></div><section className="metric-grid report-metrics"><Metric label="Monthly income" value={monthIncome} icon="down" detail={selectedMonth}/><Metric label="Monthly expenses" value={monthExpense} icon="up" detail={selectedMonth}/><Metric label="Monthly net" value={monthIncome - monthExpense} icon="wallet" detail="Income minus expenses"/><article className="metric"><div className="metric-top"><span>Transactions</span><span className="metric-icon"><Icon name="arrows"/></span></div><strong>{monthTransactions.length}</strong><small>In selected month</small></article></section><div className="report-count">Transactions in selected month: <strong>{monthTransactions.length}</strong></div><div className="dashboard-grid"><section className="panel"><div className="panel-heading"><div><span className="eyebrow">TREND</span><h2>Income vs expenses</h2></div></div><BarChart transactions={transactions} selectedMonth={selectedMonth}/></section><section className="panel"><div className="panel-heading"><div><span className="eyebrow">CATEGORY ANALYSIS</span><h2>Expense breakdown</h2></div></div><SpendingList transactions={monthTransactions}/></section></div></>}
       </>}
       <footer className="footer">MoneyMate · Local development · Display values in INR · Backend user: {USER_ID}</footer></main></div>
