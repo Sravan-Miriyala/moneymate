@@ -1270,3 +1270,24 @@ tbody tr:hover {
 
 }
 
+/* Edit Transaction action - styled to match existing table controls. */
+.edit-button {
+  width: 34px;
+  height: 34px;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #6e8c80;
+  border-radius: 8px;
+  margin-right: 4px;
+}
+.edit-button:hover {
+  color: #17674e;
+  background: #eaf4ee;
+}
+.edit-button:focus-visible {
+  outline: 3px solid #6db6a4;
+  outline-offset: 2px;
+}
+
