@@ -1291,3 +1291,26 @@ tbody tr:hover {
   outline-offset: 2px;
 }
 
+
+.budget-loading { padding: 0 24px; font-size: 12px; color: #607667; }
+
+/* Budget editor controls and reordered page headings */
+.budget-card-actions { display: inline-flex; align-items: center; gap: 6px; }
+.budget-card-actions .edit-button {
+  width: 34px; height: 34px; display: inline-grid; place-items: center;
+  border: 1px solid transparent; background: transparent; color: #688a7c; border-radius: 8px;
+}
+.budget-card-actions .edit-button:hover { background: #eaf5ef; color: #17674e; }
+.budget-card-actions .edit-button:focus-visible { outline: 3px solid #6db6a4; outline-offset: 2px; }
+.budget-card-actions .edit-button:disabled { cursor: not-allowed; opacity: .55; }
+.budget-form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.budget-form-actions .btn { min-height: 44px; }
+.budget-edit-notice { margin: 12px 24px 0; font-size: 12px; color: #376f56; }
+.budgets-bottom-heading { margin: 24px 0 12px; text-align: left; }
+.budgets-bottom-heading h2 { font-size: clamp(23px, 2.3vw, 31px); color: #203a35; letter-spacing: -.7px; }
+.budgets-bottom-heading p { font-size: 13px; color: #788882; margin-top: 8px; }
+@media (max-width: 560px) {
+  .budget-form-actions { width: 100%; }
+  .budget-form-actions .btn { flex: 1; }
+  .budget-edit-notice { margin-left: 16px; margin-right: 16px; }
+}
