@@ -83,7 +83,10 @@ export async function addTransaction(req, res) {
     });
   }
 
-  const transaction = await createTransaction(req.body);
+  const transaction = await createTransaction(
+    req.auth.sub,
+    req.body
+  );
 
   return res.status(201).json({
     success: true,
@@ -93,7 +96,7 @@ export async function addTransaction(req, res) {
 }
 
 export async function listTransactions(req, res) {
-  const transactions = await getTransactions();
+  const transactions = await getTransactions(req.auth.sub);
 
   return res.status(200).json({
     success: true,
@@ -123,6 +126,7 @@ export async function editTransaction(req, res) {
 
   try {
     const transaction = await updateTransaction(
+      req.auth.sub,
       transactionKey,
       req.body
     );
@@ -155,7 +159,10 @@ export async function removeTransaction(req, res) {
   }
 
   try {
-    await deleteTransaction(transactionKey);
+    await deleteTransaction(
+      req.auth.sub,
+      transactionKey
+    );
   } catch (error) {
     if (error.name === "ConditionalCheckFailedException") {
       return res.status(404).json({
@@ -174,7 +181,7 @@ export async function removeTransaction(req, res) {
 }
 
 export async function dashboardSummary(req, res) {
-  const summary = await getDashboardSummary();
+  const summary = await getDashboardSummary(req.auth.sub);
 
   return res.status(200).json({
     success: true,

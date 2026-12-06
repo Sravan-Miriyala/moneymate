@@ -1,5 +1,6 @@
 
 import { randomUUID } from "node:crypto";
+
 import {
   DynamoDBDocumentClient,
   PutCommand,
@@ -15,9 +16,6 @@ const db = DynamoDBDocumentClient.from(dynamoDB);
 const TABLE_NAME =
   process.env.TRANSACTIONS_TABLE || "MoneyMateTransactions";
 
-// Temporary identity until Cognito authentication is added.
-const DEMO_USER_ID = "demo-user-001";
-
 function toTransaction(item) {
   return {
     id: item.transactionKey,
@@ -29,15 +27,18 @@ function toTransaction(item) {
     amountPaise: item.amountPaise,
     date: item.date,
     createdAt: item.createdAt,
-    ...(item.updatedAt ? { updatedAt: item.updatedAt } : {})
+    ...(item.updatedAt
+      ? { updatedAt: item.updatedAt }
+      : {})
   };
 }
 
-export async function createTransaction(input) {
+// Create transaction for authenticated user
+export async function createTransaction(userId, input) {
   const createdAt = new Date().toISOString();
 
   const item = {
-    userId: DEMO_USER_ID,
+    userId,
     transactionKey: `TXN#${createdAt}#${randomUUID()}`,
     description: input.description.trim(),
     category: input.category.trim(),
@@ -59,7 +60,8 @@ export async function createTransaction(input) {
   return toTransaction(item);
 }
 
-export async function getTransactions() {
+// Retrieve only the authenticated user's transactions
+export async function getTransactions(userId) {
   const transactions = [];
   let lastKey;
 
@@ -67,10 +69,13 @@ export async function getTransactions() {
     const result = await db.send(
       new QueryCommand({
         TableName: TABLE_NAME,
+
         KeyConditionExpression: "userId = :userId",
+
         ExpressionAttributeValues: {
-          ":userId": DEMO_USER_ID
+          ":userId": userId
         },
+
         ScanIndexForward: false,
         ExclusiveStartKey: lastKey
       })
@@ -83,7 +88,12 @@ export async function getTransactions() {
   return transactions.map(toTransaction);
 }
 
-export async function updateTransaction(transactionKey, input) {
+// Edit an existing transaction owned by the user
+export async function updateTransaction(
+  userId,
+  transactionKey,
+  input
+) {
   const updatedAt = new Date().toISOString();
 
   const result = await db.send(
@@ -91,7 +101,7 @@ export async function updateTransaction(transactionKey, input) {
       TableName: TABLE_NAME,
 
       Key: {
-        userId: DEMO_USER_ID,
+        userId,
         transactionKey
       },
 
@@ -131,13 +141,17 @@ export async function updateTransaction(transactionKey, input) {
   return toTransaction(result.Attributes);
 }
 
-export async function deleteTransaction(transactionKey) {
+// Delete a transaction owned by the user
+export async function deleteTransaction(
+  userId,
+  transactionKey
+) {
   await db.send(
     new DeleteCommand({
       TableName: TABLE_NAME,
 
       Key: {
-        userId: DEMO_USER_ID,
+        userId,
         transactionKey
       },
 
@@ -147,8 +161,9 @@ export async function deleteTransaction(transactionKey) {
   );
 }
 
-export async function getDashboardSummary() {
-  const transactions = await getTransactions();
+// Calculate user's dashboard totals
+export async function getDashboardSummary(userId) {
+  const transactions = await getTransactions(userId);
 
   let totalIncomePaise = 0;
   let totalExpensesPaise = 0;
@@ -184,19 +199,18 @@ export async function getDashboardSummary() {
   ];
 
   if (totals.some((value) => !Number.isSafeInteger(value))) {
-    throw new Error("Financial totals exceed the supported range");
+    throw new Error(
+      "Financial totals exceed the supported range"
+    );
   }
 
   return {
     totalIncomePaise,
     totalExpensesPaise,
-
     balancePaise:
       totalIncomePaise - totalExpensesPaise,
-
     monthlySavingsPaise:
       monthlyIncomePaise - monthlyExpensesPaise,
-
     recentTransactions: transactions.slice(0, 10)
   };
 }

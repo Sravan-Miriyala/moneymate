@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import "./App.css";
+import { useAuth } from "react-oidc-context";
+import { authFetch } from "./services/authFetch.js";
+
 // This frontend uses only endpoints already implemented in MoneyMate.
 // Change VITE_API_BASE_URL in frontend/.env when you move the API to AWS.
 const API = (import.meta.env.VITE_API_BASE_URL || "http://localhost:5000").replace(/\/$/, "");
-const USER_ID = "demo-user-001"; // Display only: backend currently selects this user.
 const TYPES = ["all", "income", "expense"];
 const EXPENSE_CATEGORIES = ["Food", "Bills", "Shopping", "Transport", "Health", "Entertainment", "Education", "Travel", "Other"];
 const INCOME_CATEGORIES = ["Salary", "Freelance", "Business", "Investment", "Gift", "Other"];
@@ -27,7 +29,7 @@ const safeCSV = (value) => {
     return '"' + text.replace(/"/g, '""') + '"';
 };
 async function apiRequest(path, options) {
-    const response = await fetch(`${API}${path}`, { ...options, headers: { "Content-Type": "application/json", ...(options?.headers || {}) } });
+    const response = await authFetch(`${API}${path}`, { ...options, headers: { "Content-Type": "application/json", ...(options?.headers || {}) } });
     const result = await response.json().catch(() => null);
     if (!response.ok || !result?.success)
         throw new Error(result?.message || `Request failed (${response.status})`);
@@ -154,6 +156,8 @@ function downloadCSV(items) {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 export default function App() {
+    const auth = useAuth();
+    const displayUser = auth.user?.profile?.email || auth.user?.profile?.sub || "Signed-in user";
     const [page, setPage] = useState("dashboard");
     const [dashboard, setDashboard] = useState(null);
     const [transactions, setTransactions] = useState([]);
@@ -379,7 +383,7 @@ export default function App() {
         </>}
         {page === "reports" && <><div className="report-toolbar"><label className="inline-label">Report month<input type="month" value={selectedMonth} onChange={(e) => setSelectedMonth(e.target.value)}/></label><span>Reports use all transactions returned by your local API.</span></div><section className="metric-grid report-metrics"><Metric label="Monthly income" value={monthIncome} icon="down" detail={selectedMonth}/><Metric label="Monthly expenses" value={monthExpense} icon="up" detail={selectedMonth}/><Metric label="Monthly net" value={monthIncome - monthExpense} icon="wallet" detail="Income minus expenses"/><article className="metric"><div className="metric-top"><span>Transactions</span><span className="metric-icon"><Icon name="arrows"/></span></div><strong>{monthTransactions.length}</strong><small>In selected month</small></article></section><div className="report-count">Transactions in selected month: <strong>{monthTransactions.length}</strong></div><div className="dashboard-grid"><section className="panel"><div className="panel-heading"><div><span className="eyebrow">TREND</span><h2>Income vs expenses</h2></div></div><BarChart transactions={transactions} selectedMonth={selectedMonth}/></section><section className="panel"><div className="panel-heading"><div><span className="eyebrow">CATEGORY ANALYSIS</span><h2>Expense breakdown</h2></div></div><SpendingList transactions={monthTransactions}/></section></div></>}
       </>}
-      <footer className="footer">MoneyMate · Local development · Display values in INR · Backend user: {USER_ID}</footer></main></div>
+      <footer className="footer">MoneyMate · Local development · Display values in INR · Signed-in user: {displayUser}</footer></main></div>
     {showForm && <TransactionForm onClose={() => setShowForm(false)} onSaved={async () => { setShowForm(false); await load(); notify("Transaction saved to DynamoDB."); }}/>}
     {editingTransaction && <TransactionForm key={editingTransaction.transactionKey || editingTransaction.id} transaction={editingTransaction} onClose={() => setEditingTransaction(null)} onSaved={async () => { setEditingTransaction(null); await load(); notify("Transaction updated in DynamoDB."); }}/>}
     {toast && <div className="toast" role="status">{toast}<button aria-label="Dismiss notification" onClick={() => setToast("")}><Icon name="close" size={15}/></button></div>}
