@@ -85,7 +85,10 @@ export async function addTransaction(req, res) {
 
   const transaction = await createTransaction(
     req.auth.sub,
-    req.body
+    {
+      ...req.body,
+      recurrence: req.body.recurrence || null
+    }
   );
 
   return res.status(201).json({

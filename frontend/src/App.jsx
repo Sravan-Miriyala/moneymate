@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import "./App.css";
 import { useAuth } from "react-oidc-context";
 import { authFetch } from "./services/authFetch.js";
+import { getDisplayName } from "./utils/getDisplayName.js";
 
 // This frontend uses only endpoints already implemented in MoneyMate.
 // Change VITE_API_BASE_URL in frontend/.env when you move the API to AWS.
@@ -9,6 +10,13 @@ const API = (import.meta.env.VITE_API_BASE_URL || "http://localhost:5000").repla
 const TYPES = ["all", "income", "expense"];
 const EXPENSE_CATEGORIES = ["Food", "Bills", "Shopping", "Transport", "Health", "Entertainment", "Education", "Travel", "Other"];
 const INCOME_CATEGORIES = ["Salary", "Freelance", "Business", "Investment", "Gift", "Other"];
+
+const RECURRENCE_OPTIONS = [
+  { value: "none", label: "One-time" },
+  { value: "weekly", label: "Weekly" },
+  { value: "monthly", label: "Monthly" },
+  { value: "yearly", label: "Yearly" },
+];
 const money = (paise = 0) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" }).format(paise / 100);
 const isoToday = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const monthKey = (date) => date.slice(0, 7);
@@ -67,6 +75,10 @@ function TransactionForm({ onClose, onSaved, transaction = null }) {
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState("");
     const categories = form.type === "income" ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+    const recurrenceOptions = RECURRENCE_OPTIONS.filter((opt) => {
+      if (form.type === "income" && opt.value === "weekly") return false; // weekly is expense-only in this UI
+      return true;
+    });
     const change = (field, value) => setForm((previous) => ({ ...previous, [field]: value }));
     async function submit(event) {
         event.preventDefault();
@@ -90,7 +102,8 @@ function TransactionForm({ onClose, onSaved, transaction = null }) {
                         category: form.category,
                         type: form.type,
                         amountPaise,
-                        date: form.date
+                        date: form.date,
+                        recurrence: form.recurrence || "none"
                     })
                 }
             );
@@ -106,10 +119,10 @@ function TransactionForm({ onClose, onSaved, transaction = null }) {
     return <div className="modal-backdrop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget && !saving)
         onClose(); }}>
     <section className="modal" role="dialog" aria-modal="true" aria-labelledby="transaction-form-heading">
-      <div className="modal-heading"><div><span className="eyebrow">{editing ? "UPDATE MONEY MOVEMENT" : "NEW MONEY MOVEMENT"}</span><h2 id="transaction-form-heading">{editing ? "Edit transaction" : "Add transaction"}</h2><p>{editing ? "Update this transaction in DynamoDB." : "Track income and expenses as they happen."}</p></div><button className="icon-button" onClick={onClose} disabled={saving} aria-label="Close form"><Icon name="close"/></button></div>
+      <div className="modal-heading"><div><span className="eyebrow">{editing ? "UPDATE MONEY MOVEMENT" : "NEW MONEY MOVEMENT"}</span><h2 id="transaction-form-heading">{editing ? "Edit transaction" : "Add transaction"}</h2><p>{editing ? "Update the transaction details below." : "Track income and expenses as they happen."}</p></div><button className="icon-button" onClick={onClose} disabled={saving} aria-label="Close form"><Icon name="close"/></button></div>
       <form onSubmit={submit}>
         <div className="type-switch" role="group" aria-label="Transaction type"><button type="button" className={form.type === "expense" ? "selected" : ""} onClick={() => setForm((p) => ({ ...p, type: "expense", category: "Food" }))}>Expense</button><button type="button" className={form.type === "income" ? "selected" : ""} onClick={() => setForm((p) => ({ ...p, type: "income", category: "Salary" }))}>Income</button></div>
-        <div className="form-grid"><label className="full">Description<input autoFocus required maxLength={200} placeholder="e.g. Groceries, Salary" value={form.description} onChange={(e) => change("description", e.target.value)}/></label><label>Amount (₹)<input required inputMode="decimal" placeholder="500.00" value={form.amount} onChange={(e) => change("amount", e.target.value)}/></label><label>Category<select value={form.category} onChange={(e) => change("category", e.target.value)}>{categories.map((c) => <option key={c}>{c}</option>)}</select></label><label className="full">Transaction date<input type="date" required value={form.date} onChange={(e) => change("date", e.target.value)}/></label></div>
+        <div className="form-grid"><label className="full">Description<input autoFocus required maxLength={200} placeholder="e.g. Groceries, Salary" value={form.description} onChange={(e) => change("description", e.target.value)}/></label><label>Amount (₹)<input required inputMode="decimal" placeholder="500.00" value={form.amount} onChange={(e) => change("amount", e.target.value)}/></label><label>Category<select value={form.category} onChange={(e) => change("category", e.target.value)}>{categories.map((c) => <option key={c}>{c}</option>)}</select></label><label className="full">Transaction date<input type="date" required value={form.date} onChange={(e) => change("date", e.target.value)}/></label><label>Recurrence<select value={form.recurrence || "none"} onChange={(e) => change("recurrence", e.target.value)}>{recurrenceOptions.map((opt) => <option key={opt.value}>{opt.label}</option>)}</select></label></div>
         {error && <p className="form-error" role="alert">{error}</p>}
         <div className="modal-actions"><button type="button" className="btn secondary" onClick={onClose} disabled={saving}>Cancel</button><button className="btn primary" type="submit" disabled={saving}><Icon name="check" size={16}/>{saving ? "Saving..." : editing ? "Save changes" : "Save transaction"}</button></div>
       </form>
@@ -141,10 +154,10 @@ function Empty({ text }) { return <div className="empty"><Icon name="wallet" siz
 function TransactionsTable({ transactions, onDelete, onEdit, deleting }) {
     if (!transactions.length)
         return <Empty text="Try another filter, or add your first transaction."/>;
-    return <div className="table-scroll"><table><thead><tr><th>Transaction</th><th>Category</th><th>Date</th><th>Type</th><th className="align-right">Amount</th><th className="align-right">Action</th></tr></thead><tbody>{transactions.map((t) => <tr key={t.transactionKey || t.id}><td><div className="transaction-name"><span className={`transaction-glyph ${t.type}`}><Icon name={t.type === "income" ? "down" : "up"} size={16}/></span><strong>{t.description}</strong></div></td><td>{t.category}</td><td>{prettyDate(t.date)}</td><td><span className={`pill ${t.type}`}>{t.type}</span></td><td className={`align-right amount ${t.type}`}>{t.type === "income" ? "+" : "−"}{money(t.amountPaise)}</td><td className="align-right"><button className="edit-button" type="button" title="Edit transaction" aria-label={`Edit ${t.description}`} disabled={Boolean(deleting)} onClick={() => onEdit(t)}><Icon name="edit" size={16}/></button><button className="delete-button" type="button" title="Delete transaction" aria-label={`Delete ${t.description}`} disabled={deleting === (t.transactionKey || t.id)} onClick={() => onDelete(t)}><Icon name="trash" size={16}/></button></td></tr>)}</tbody></table></div>;
+    return <div className="table-scroll"><table><thead><tr><th>Transaction</th><th>Category</th><th>Date</th><th>Type</th><th className="align-right">Amount</th><th>Recurrence</th><th className="align-right">Action</th></tr></thead><tbody>{transactions.map((t) => <tr key={t.transactionKey || t.id}><td><div className="transaction-name"><span className={`transaction-glyph ${t.type}`}><Icon name={t.type === "income" ? "down" : "up"} size={16}/></span><strong>{t.description}</strong></div></td><td>{t.category}</td><td>{prettyDate(t.date)}</td><td><span className={`pill ${t.type}`}>{t.type}</span></td><td className={`align-right amount ${t.type}`}>{t.type === "income" ? "+" : "−"}{money(t.amountPaise)}</td><td><span className="recurrence-pill">{t.recurrence && t.recurrence !== "none" ? t.recurrence : "—"}</span></td><td className="align-right"><button className="edit-button" type="button" title="Edit transaction" aria-label={`Edit ${t.description}`} disabled={Boolean(deleting)} onClick={() => onEdit(t)}><Icon name="edit" size={16}/></button><button className="delete-button" type="button" title="Delete transaction" aria-label={`Delete ${t.description}`} disabled={deleting === (t.transactionKey || t.id)} onClick={() => onDelete(t)}><Icon name="trash" size={16}/></button></td></tr>)}</tbody></table></div>;
 }
 function downloadCSV(items) {
-    const rows = [["Date", "Description", "Category", "Type", "Amount INR"], ...items.map((t) => [t.date, t.description, t.category, t.type, `${Math.trunc(t.amountPaise / 100)}.${String(t.amountPaise % 100).padStart(2, "0")}`])];
+    const rows = [["Date", "Description", "Category", "Type", "Recurrence", "Amount INR"], ...items.map((t) => [t.date, t.description, t.category, t.type, t.recurrence || "—", `${Math.trunc(t.amountPaise / 100)}.${String(t.amountPaise % 100).padStart(2, "0")}`])];
     const csv = "\ufeff" + rows.map((row) => row.map(safeCSV).join(",")).join("\r\n");
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
     const a = document.createElement("a");
@@ -157,7 +170,7 @@ function downloadCSV(items) {
 }
 export default function App() {
     const auth = useAuth();
-    const displayUser = auth.user?.profile?.email || auth.user?.profile?.sub || "Signed-in user";
+    const displayUser = getDisplayName(auth.user);
     const [page, setPage] = useState("dashboard");
     const [dashboard, setDashboard] = useState(null);
     const [transactions, setTransactions] = useState([]);
@@ -262,7 +275,7 @@ export default function App() {
             await refreshBudgets(selectedMonth);
             setBudgetAmount("");
             setEditingBudget(null);
-            notify(editingBudget ? "Budget updated in DynamoDB." : "Budget saved in DynamoDB.");
+            notify(editingBudget ? "Budget updated successfully." : "Budget saved successfully.");
         } catch (err) {
             setBudgetError(err.message || "Could not save budget");
         } finally {
@@ -291,7 +304,7 @@ export default function App() {
             });
             await refreshBudgets(selectedMonth);
             if (editingBudget === category) cancelEditBudget();
-            notify("Budget removed from DynamoDB.");
+            notify("Budget removed successfully.");
         } catch (err) {
             setBudgetError(err.message || "Could not remove budget");
         } finally {
@@ -305,11 +318,11 @@ export default function App() {
       <div className="brand"><span className="brand-logo"><Icon name="chart" size={23}/></span><div><strong>MoneyMate</strong><small>Make room for more.</small></div></div>
       <div className="sidebar-section-label">YOUR WORKSPACE</div>
       <nav aria-label="Primary navigation">{navigation.map(([id, name, icon]) => <button key={id} className={`nav-item ${page === id ? "active" : ""}`} onClick={() => navigate(id)}><Icon name={icon}/><span>{name}</span></button>)}</nav>
-      <div className="sidebar-bottom"><div className="sidebar-message"><Icon name="wallet" size={26}/><strong>Small steps.<br />Big money clarity.</strong><p>Track, plan and understand your money in one place.</p></div><div className="profile"><span className="avatar">M</span><div><strong>Personal workspace</strong><small>INR · Local development</small></div></div></div>
+      <div className="sidebar-bottom"><div className="sidebar-message"><Icon name="wallet" size={26}/><strong>Small steps.<br />Big money clarity.</strong><p>Track, plan and understand your money in one place.</p></div><div className="profile"><span className="avatar">{displayUser.charAt(0).toUpperCase()}</span><div><strong>{displayUser}</strong><small>INR · Your private finance workspace</small></div></div></div>
     </aside>
-    <div className="main-area"><header className="top-header"><button className="icon-button mobile-toggle" aria-label="Toggle navigation" onClick={() => setMobileMenu((v) => !v)}><Icon name="menu"/></button><span>My workspace <span className="slash">/</span> <strong>{navigation.find(([id]) => id === page)?.[1]}</strong></span><span className="environment-tag">LOCAL DEVELOPMENT</span></header>
+    <div className="main-area"><header className="top-header"><button className="icon-button mobile-toggle" aria-label="Toggle navigation" onClick={() => setMobileMenu((v) => !v)}><Icon name="menu"/></button><span>My workspace <span className="slash">/</span> <strong>{navigation.find(([id]) => id === page)?.[1]}</strong></span></header>
       <main className="content"><div className="page-header"><div><div className="eyebrow">{page === "budgets" ? "PLAN YOUR SPENDING" : "SMART MONEY MANAGEMENT"}</div><h1>{page === "dashboard" ? "Your money, at a glance." : page === "transactions" ? "All transactions" : page === "budgets" ? "Category budgets" : "Insights & reports"}</h1><p>{page === "dashboard" ? "Your financial picture, beautifully simplified." : page === "transactions" ? "Review, search, export and manage your money movements." : page === "budgets" ? "Set spending limits and see how you're doing." : "Understand your money across months and categories."}</p></div><div className="header-buttons"><button className="btn secondary" onClick={() => { load(); refreshBudgets(selectedMonth); }} disabled={refreshing || loading || budgetLoading}><Icon name="refresh" size={17}/>{refreshing ? "Refreshing" : "Refresh"}</button><button className="btn primary" onClick={() => setShowForm(true)}><Icon name="plus" size={17}/>Add transaction</button></div></div>
-      {error && <div className="alert" role="alert"><Icon name="info"/><div><strong>Could not refresh MoneyMate data.</strong><p>{error}. Check your backend terminal and DynamoDB connection.</p></div><button className="btn secondary" onClick={() => load()}>Retry</button></div>}
+      {error && <div className="alert" role="alert"><Icon name="info"/><div><strong>Could not refresh MoneyMate data.</strong><p>{error}. Please retry. If the problem continues, check your connection.</p></div><button className="btn secondary" onClick={() => load()}>Retry</button></div>}
       {loading && !dashboard ? <div className="loading">Loading your MoneyMate workspace...</div> : <>
         {page === "dashboard" && <>
           <section className="metric-grid" aria-label="Financial summary"><Metric tone="featured" label="Available balance" value={dashboard?.balancePaise || 0} icon="wallet" detail="All recorded income minus expenses"/><Metric label="Total income" value={dashboard?.totalIncomePaise || 0} icon="down" detail="All-time recorded income"/><Metric label="Total expenses" value={dashboard?.totalExpensesPaise || 0} icon="up" detail="All-time recorded expenses"/><Metric label="Monthly savings" value={dashboard?.monthlySavingsPaise || 0} icon="chart" detail="Current-month net cash flow"/></section>
@@ -318,10 +331,6 @@ export default function App() {
         </>}
         {page === "transactions" && <section className="panel"><div className="panel-heading"><div><span className="eyebrow">TRANSACTION HISTORY</span><h2>{filtered.length} transactions</h2></div><button className="btn secondary" disabled={!filtered.length} onClick={() => downloadCSV(filtered)}><Icon name="download" size={17}/>Export CSV</button></div><div className="filters"><label className="search"><Icon name="search" size={18}/><input aria-label="Search transactions" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search description, category or date..."/></label><select aria-label="Filter transaction type" value={type} onChange={(e) => setType(e.target.value)}>{TYPES.map((t) => <option key={t} value={t}>{t === "all" ? "All types" : t === "income" ? "Income" : "Expenses"}</option>)}</select><select aria-label="Sort transactions" value={sort} onChange={(e) => setSort(e.target.value)}><option value="newest">Newest date</option><option value="oldest">Oldest date</option><option value="amount">Highest amount</option></select></div><TransactionsTable transactions={filtered} onDelete={deleteTransaction} onEdit={setEditingTransaction} deleting={deleting}/><div className="table-footer">Showing {filtered.length} of {transactions.length} transactions · Filters apply to CSV export</div></section>}
         {page === "budgets" && <>
-          <div className="info-banner">
-            <Icon name="info" />
-            <span>Budgets are stored in <strong>AWS DynamoDB</strong>. Previous browser-only budgets are not automatically imported.</span>
-          </div>
           <section className="panel" aria-label="Budget management">
             <div className="panel-heading budget-panel-heading">
               <div><span className="eyebrow">MONTHLY PLANNING</span><h2>Manage your budgets</h2></div>
@@ -349,7 +358,7 @@ export default function App() {
             {editingBudget && <p className="budget-edit-notice" role="status">Editing <strong>{editingBudget}</strong> budget for {selectedMonth}. Update the limit and save, or cancel.</p>}
             {budgetError && <p className="form-error" role="alert">{budgetError}</p>}
             {budgetFetchError && <p className="form-error" role="alert">Budget load failed: {budgetFetchError}. <button type="button" onClick={() => refreshBudgets(selectedMonth)}>Retry</button></p>}
-            {budgetLoading && <p className="budget-loading" role="status">Loading budgets from DynamoDB...</p>}
+            {budgetLoading && <p className="budget-loading" role="status">Loading your budgets...</p>}
             <div className="budgets-grid">
               {!budgetLoading && !budgetFetchError && Object.entries(thisMonthBudget).length ?
                 Object.entries(thisMonthBudget).map(([cat, limit]) => {
@@ -381,11 +390,11 @@ export default function App() {
             <p>Set spending limits and see how you're doing.</p>
           </section>
         </>}
-        {page === "reports" && <><div className="report-toolbar"><label className="inline-label">Report month<input type="month" value={selectedMonth} onChange={(e) => setSelectedMonth(e.target.value)}/></label><span>Reports use all transactions returned by your local API.</span></div><section className="metric-grid report-metrics"><Metric label="Monthly income" value={monthIncome} icon="down" detail={selectedMonth}/><Metric label="Monthly expenses" value={monthExpense} icon="up" detail={selectedMonth}/><Metric label="Monthly net" value={monthIncome - monthExpense} icon="wallet" detail="Income minus expenses"/><article className="metric"><div className="metric-top"><span>Transactions</span><span className="metric-icon"><Icon name="arrows"/></span></div><strong>{monthTransactions.length}</strong><small>In selected month</small></article></section><div className="report-count">Transactions in selected month: <strong>{monthTransactions.length}</strong></div><div className="dashboard-grid"><section className="panel"><div className="panel-heading"><div><span className="eyebrow">TREND</span><h2>Income vs expenses</h2></div></div><BarChart transactions={transactions} selectedMonth={selectedMonth}/></section><section className="panel"><div className="panel-heading"><div><span className="eyebrow">CATEGORY ANALYSIS</span><h2>Expense breakdown</h2></div></div><SpendingList transactions={monthTransactions}/></section></div></>}
+        {page === "reports" && <><div className="report-toolbar"><label className="inline-label">Report month<input type="month" value={selectedMonth} onChange={(e) => setSelectedMonth(e.target.value)}/></label><span>Reports use your securely synced transactions.</span></div><section className="metric-grid report-metrics"><Metric label="Monthly income" value={monthIncome} icon="down" detail={selectedMonth}/><Metric label="Monthly expenses" value={monthExpense} icon="up" detail={selectedMonth}/><Metric label="Monthly net" value={monthIncome - monthExpense} icon="wallet" detail="Income minus expenses"/><article className="metric"><div className="metric-top"><span>Transactions</span><span className="metric-icon"><Icon name="arrows"/></span></div><strong>{monthTransactions.length}</strong><small>In selected month</small></article></section><div className="report-count">Transactions in selected month: <strong>{monthTransactions.length}</strong></div><div className="dashboard-grid"><section className="panel"><div className="panel-heading"><div><span className="eyebrow">TREND</span><h2>Income vs expenses</h2></div></div><BarChart transactions={transactions} selectedMonth={selectedMonth}/></section><section className="panel"><div className="panel-heading"><div><span className="eyebrow">CATEGORY ANALYSIS</span><h2>Expense breakdown</h2></div></div><SpendingList transactions={monthTransactions}/></section></div></>}
       </>}
-      <footer className="footer">MoneyMate · Local development · Display values in INR · Signed-in user: {displayUser}</footer></main></div>
-    {showForm && <TransactionForm onClose={() => setShowForm(false)} onSaved={async () => { setShowForm(false); await load(); notify("Transaction saved to DynamoDB."); }}/>}
-    {editingTransaction && <TransactionForm key={editingTransaction.transactionKey || editingTransaction.id} transaction={editingTransaction} onClose={() => setEditingTransaction(null)} onSaved={async () => { setEditingTransaction(null); await load(); notify("Transaction updated in DynamoDB."); }}/>}
+      <footer className="footer">MoneyMate · Your financial workspace · Values in INR · {displayUser}</footer></main></div>
+    {showForm && <TransactionForm onClose={() => setShowForm(false)} onSaved={async () => { setShowForm(false); await load(); notify("Transaction saved successfully."); }}/>}
+    {editingTransaction && <TransactionForm key={editingTransaction.transactionKey || editingTransaction.id} transaction={editingTransaction} onClose={() => setEditingTransaction(null)} onSaved={async () => { setEditingTransaction(null); await load(); notify("Transaction updated successfully."); }}/>}
     {toast && <div className="toast" role="status">{toast}<button aria-label="Dismiss notification" onClick={() => setToast("")}><Icon name="close" size={15}/></button></div>}
   </div>;
 }

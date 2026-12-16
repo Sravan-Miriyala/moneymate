@@ -27,6 +27,7 @@ function toTransaction(item) {
     amountPaise: item.amountPaise,
     date: item.date,
     createdAt: item.createdAt,
+    recurrence: item.recurrence,
     ...(item.updatedAt
       ? { updatedAt: item.updatedAt }
       : {})
@@ -45,6 +46,7 @@ export async function createTransaction(userId, input) {
     type: input.type,
     amountPaise: input.amountPaise,
     date: input.date,
+    recurrence: input.recurrence || null,
     createdAt
   };
 
