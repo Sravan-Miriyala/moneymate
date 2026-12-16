@@ -47,6 +47,7 @@ export async function createTransaction(userId, input) {
     amountPaise: input.amountPaise,
     date: input.date,
     recurrence: input.recurrence || null,
+    notes: input.notes?.trim() || "",
     createdAt
   };
 
