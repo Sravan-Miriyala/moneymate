@@ -196,19 +196,12 @@ h1,h2,p {
 }
 
 .top-header {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
   display: flex;
   justify-content: space-between;
   align-items: center;
   padding: 25px clamp(22px,3vw,44px);
   color: #6d807c;
   font-size: 12px;
-  background: white;
-  z-index: 1000;
-  box-shadow: 0 2px 10px rgba(0,0,0,0.1);
 }
 
 .top-header strong {
