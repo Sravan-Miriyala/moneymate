@@ -3,6 +3,7 @@ import "./App.css";
 import { useAuth } from "react-oidc-context";
 import { authFetch } from "./services/authFetch.js";
 import { getDisplayName } from "./utils/getDisplayName.js";
+import GoalPage from "./pages/GoalPage.jsx";
 
 // This frontend uses only endpoints already implemented in MoneyMate.
 // Change VITE_API_BASE_URL in frontend/.env when you move the API to AWS.
