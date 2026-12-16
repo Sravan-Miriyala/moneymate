@@ -149,11 +149,7 @@ export default function AuthGate() {
     <>
       <div style={styles.bar}>
         <span>
-          Signed in as{" "}
-          <strong>
-            {auth.user?.profile?.email ||
-              auth.user?.profile?.sub}
-          </strong>
+          Signed in as <strong>{getDisplayName(auth.user)}</strong>
         </span>
 
         <button style={styles.button} onClick={logout}>
