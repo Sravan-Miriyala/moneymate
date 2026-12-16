@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { useAuth } from "react-oidc-context";
 
+import { getDisplayName } from "../utils/getDisplayName.js";
 import App from "../App.jsx";
 import { cognitoLogoutUrl } from "./cognito.js";
 
