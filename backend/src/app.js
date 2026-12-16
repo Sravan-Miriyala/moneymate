@@ -4,6 +4,7 @@ import cors from "cors";
 
 import transactionRoutes from "./routes/transactionRoutes.js";
 import budgetRoutes from "./routes/budgetRoutes.js";
+import goalRoutes from "./routes/goalRoutes.js";
 
 import {
   dashboardSummary
@@ -36,6 +37,9 @@ app.use("/api/transactions", transactionRoutes);
 
 // Protected Budgets API
 app.use("/api/budgets", budgetRoutes);
+
+// Protected Goals API
+app.use("/api/goals", goalRoutes);
 
 // Protected Dashboard API
 app.get("/api/dashboard/summary", dashboardSummary);
