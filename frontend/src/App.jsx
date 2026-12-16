@@ -70,8 +70,9 @@ function TransactionForm({ onClose, onSaved, transaction = null }) {
         amount: (transaction.amountPaise / 100).toFixed(2),
         type: transaction.type,
         category: transaction.category,
-        date: transaction.date
-    } : { description: "", amount: "", type: "expense", category: "Food", date: isoToday() });
+        date: transaction.date,
+        recurrence: transaction.recurrence || "none"
+    } : { description: "", amount: "", type: "expense", category: "Food", date: isoToday(), recurrence: "none" });
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState("");
     const categories = form.type === "income" ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
@@ -122,7 +123,7 @@ function TransactionForm({ onClose, onSaved, transaction = null }) {
       <div className="modal-heading"><div><span className="eyebrow">{editing ? "UPDATE MONEY MOVEMENT" : "NEW MONEY MOVEMENT"}</span><h2 id="transaction-form-heading">{editing ? "Edit transaction" : "Add transaction"}</h2><p>{editing ? "Update the transaction details below." : "Track income and expenses as they happen."}</p></div><button className="icon-button" onClick={onClose} disabled={saving} aria-label="Close form"><Icon name="close"/></button></div>
       <form onSubmit={submit}>
         <div className="type-switch" role="group" aria-label="Transaction type"><button type="button" className={form.type === "expense" ? "selected" : ""} onClick={() => setForm((p) => ({ ...p, type: "expense", category: "Food" }))}>Expense</button><button type="button" className={form.type === "income" ? "selected" : ""} onClick={() => setForm((p) => ({ ...p, type: "income", category: "Salary" }))}>Income</button></div>
-        <div className="form-grid"><label className="full">Description<input autoFocus required maxLength={200} placeholder="e.g. Groceries, Salary" value={form.description} onChange={(e) => change("description", e.target.value)}/></label><label>Amount (₹)<input required inputMode="decimal" placeholder="500.00" value={form.amount} onChange={(e) => change("amount", e.target.value)}/></label><label>Category<select value={form.category} onChange={(e) => change("category", e.target.value)}>{categories.map((c) => <option key={c}>{c}</option>)}</select></label><label className="full">Transaction date<input type="date" required value={form.date} onChange={(e) => change("date", e.target.value)}/></label><label>Recurrence<select value={form.recurrence || "none"} onChange={(e) => change("recurrence", e.target.value)}>{recurrenceOptions.map((opt) => <option key={opt.value}>{opt.label}</option>)}</select></label></div>
+        <div className="form-grid"><label className="full">Description<input autoFocus required maxLength={200} placeholder="e.g. Groceries, Salary" value={form.description} onChange={(e) => change("description", e.target.value)}/></label><label>Amount (₹)<input required inputMode="decimal" placeholder="500.00" value={form.amount} onChange={(e) => change("amount", e.target.value)}/></label><label>Category<select value={form.category} onChange={(e) => change("category", e.target.value)}>{categories.map((c) => <option key={c}>{c}</option>)}</select></label><label className="full">Transaction date<input type="date" required value={form.date} onChange={(e) => change("date", e.target.value)}/></label><label>Recurrence<select value={form.recurrence || "none"} onChange={(e) => change("recurrence", e.target.value)}>{recurrenceOptions.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}</select></label></div>
         {error && <p className="form-error" role="alert">{error}</p>}
         <div className="modal-actions"><button type="button" className="btn secondary" onClick={onClose} disabled={saving}>Cancel</button><button className="btn primary" type="submit" disabled={saving}><Icon name="check" size={16}/>{saving ? "Saving..." : editing ? "Save changes" : "Save transaction"}</button></div>
       </form>
