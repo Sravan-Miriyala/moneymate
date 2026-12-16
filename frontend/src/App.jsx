@@ -312,7 +312,7 @@ export default function App() {
             setBudgetDeleting("");
         }
     }
-    const navigation = [["dashboard", "Dashboard", "grid"], ["transactions", "Transactions", "arrows"], ["budgets", "Budgets", "wallet"], ["reports", "Reports", "chart"]];
+    const navigation = [["dashboard", "Dashboard", "grid"], ["transactions", "Transactions", "arrows"], ["budgets", "Budgets", "wallet"], ["reports", "Reports", "chart"], ["goals", "Goals", "wallet"]];
     function navigate(target) { setPage(target); setMobileMenu(false); window.scrollTo({ top: 0, behavior: "smooth" }); }
     return <div className="app-shell">
     <aside className={`sidebar ${mobileMenu ? "open" : ""}`}>
@@ -392,6 +392,7 @@ export default function App() {
           </section>
         </>}
         {page === "reports" && <><div className="report-toolbar"><label className="inline-label">Report month<input type="month" value={selectedMonth} onChange={(e) => setSelectedMonth(e.target.value)}/></label><span>Reports use your securely synced transactions.</span></div><section className="metric-grid report-metrics"><Metric label="Monthly income" value={monthIncome} icon="down" detail={selectedMonth}/><Metric label="Monthly expenses" value={monthExpense} icon="up" detail={selectedMonth}/><Metric label="Monthly net" value={monthIncome - monthExpense} icon="wallet" detail="Income minus expenses"/><article className="metric"><div className="metric-top"><span>Transactions</span><span className="metric-icon"><Icon name="arrows"/></span></div><strong>{monthTransactions.length}</strong><small>In selected month</small></article></section><div className="report-count">Transactions in selected month: <strong>{monthTransactions.length}</strong></div><div className="dashboard-grid"><section className="panel"><div className="panel-heading"><div><span className="eyebrow">TREND</span><h2>Income vs expenses</h2></div></div><BarChart transactions={transactions} selectedMonth={selectedMonth}/></section><section className="panel"><div className="panel-heading"><div><span className="eyebrow">CATEGORY ANALYSIS</span><h2>Expense breakdown</h2></div></div><SpendingList transactions={monthTransactions}/></section></div></>}
+        {page === "goals" && <GoalPage />}
       </>}
       <footer className="footer">MoneyMate · Your financial workspace · Values in INR · {displayUser}</footer></main></div>
     {showForm && <TransactionForm onClose={() => setShowForm(false)} onSaved={async () => { setShowForm(false); await load(); notify("Transaction saved successfully."); }}/>}
