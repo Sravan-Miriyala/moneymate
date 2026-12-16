@@ -196,12 +196,19 @@ h1,h2,p {
 }
 
 .top-header {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
   display: flex;
   justify-content: space-between;
   align-items: center;
   padding: 25px clamp(22px,3vw,44px);
   color: #6d807c;
   font-size: 12px;
+  background: white;
+  z-index: 1000;
+  box-shadow: 0 2px 10px rgba(0,0,0,0.1);
 }
 
 .top-header strong {
@@ -1314,3 +1321,53 @@ tbody tr:hover {
   .budget-form-actions .btn { flex: 1; }
   .budget-edit-notice { margin-left: 16px; margin-right: 16px; }
 }
+
+
+/* MoneyMate 2.0 — visual polish, existing components and interactions retained */
+:root {
+  --mm-ink: #132d3f;
+  --mm-blue: #4865d8;
+  --mm-teal: #0d9e87;
+  --mm-violet: #8e65df;
+  --mm-amber: #f2ab55;
+  --mm-shadow: 0 14px 40px rgba(29, 60, 89, .09);
+  background: #f4f7fc;
+}
+body { background: linear-gradient(135deg,#f4f8ff 0%,#f5fbf8 60%,#f9f5ff 100%); }
+.sidebar {
+  background: linear-gradient(165deg,#122e4b 0%,#163c53 52%,#27335c 100%);
+  box-shadow: 5px 0 30px rgba(17,47,75,.12);
+}
+.brand-logo { background: linear-gradient(140deg,#d2fff1,#b3d7ff); box-shadow: 0 5px 18px rgba(24,196,164,.22); }
+.nav-item { transition: background .18s ease, transform .18s ease, border-color .18s ease; }
+.nav-item:hover { transform: translateX(3px); background: rgba(255,255,255,.11); }
+.nav-item.active { background: linear-gradient(90deg,rgba(39,205,178,.24),rgba(105,125,246,.18)); border-color: rgba(202,238,245,.27); }
+.sidebar-message { background: linear-gradient(150deg,rgba(35,173,155,.22),rgba(110,126,220,.14)); border-color: rgba(194,231,250,.23); }
+.main-area { background: transparent; }
+.top-header { background: rgba(255,255,255,.7); backdrop-filter: blur(12px); border-bottom: 1px solid rgba(126,153,187,.13); }
+.page-header h1 { color: #19374e; letter-spacing: -.045em; }
+.content { background: transparent; }
+.metric, .panel, .budget-card {
+  box-shadow: var(--mm-shadow);
+  border-color: rgba(176,198,217,.4);
+  transition: transform .18s ease, box-shadow .18s ease;
+}
+.metric:hover, .budget-card:hover { transform: translateY(-3px); box-shadow: 0 20px 38px rgba(30,64,99,.13); }
+.metric.featured { background: linear-gradient(125deg,#13364f 0%,#175c73 56%,#266c71 100%); }
+.metric-grid > .metric:nth-child(2) { border-top: 4px solid #17b99c; background: linear-gradient(155deg,#ffffff,#edfff9); }
+.metric-grid > .metric:nth-child(3) { border-top: 4px solid #f5ae67; background: linear-gradient(155deg,#ffffff,#fff8ef); }
+.metric-grid > .metric:nth-child(4) { border-top: 4px solid #8e75e6; background: linear-gradient(155deg,#ffffff,#f5f1ff); }
+.metric-grid > .metric:nth-child(2) .metric-icon { color: #008f74; background: #d9faf0; }
+.metric-grid > .metric:nth-child(3) .metric-icon { color: #c87a32; background: #fff0dd; }
+.metric-grid > .metric:nth-child(4) .metric-icon { color: #7653cd; background: #eee6ff; }
+.btn.primary { background: linear-gradient(120deg,#0d967c,#15b49d); box-shadow: 0 7px 18px rgba(12,147,124,.18); }
+.btn.primary:hover { background: linear-gradient(120deg,#0c7f6d,#129b88); }
+.btn.secondary { background: #fff; }
+.btn:focus-visible, .nav-item:focus-visible { outline: 3px solid #97a9fc; outline-offset: 2px; }
+.panel-heading h2 { letter-spacing: -.025em; }
+.progress-track { background: #e6eaf4; }
+.progress-track > div { background: linear-gradient(90deg,#0ca98e,#4c9be0); }
+.income-bar { background: linear-gradient(180deg,#27bf9d,#138b7c); }
+.expense-bar { background: linear-gradient(180deg,#f7c779,#ed9860); }
+.toast { box-shadow: 0 14px 34px rgba(22,57,82,.19); }
+@media (prefers-reduced-motion: reduce) { .metric,.budget-card,.nav-item { transition: none; } }
